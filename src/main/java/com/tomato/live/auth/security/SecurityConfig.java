@@ -41,7 +41,8 @@ public class SecurityConfig {
                                 "/actuator/health",
                                 "/api/auth/register",
                                 "/api/auth/token",
-                                "/api/eval/actors"
+                                "/api/eval/actors",
+                                "/api/payments/webhook"
                         ).permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)

@@ -11,6 +11,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @TestPropertySource(properties = {
         "app.jwt.secret=test-only-jwt-secret-must-be-at-least-32-bytes",
         "app.jwt.expiration-seconds=86400",
+        "app.payments.webhook-secret=whsec_aiopen_r2_test",
+        "app.payments.webhook-tolerance-seconds=300"
 })
 public abstract class AbstractIntegrationTest {
 

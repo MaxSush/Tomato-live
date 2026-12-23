@@ -41,3 +41,6 @@ app:
         expiration-seconds: ${JWT_EXPIRATION_SECONDS}
     eval:
         enabled: ${APP_EVAL_ENABLED:false}
+    payments:
+        webhook-secret: ${PAYMENT_WEBHOOK_SECRET}
+        webhook-tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}
