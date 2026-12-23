@@ -20,10 +20,10 @@ public class Actor {
     @Column(nullable = false, length = 120)
     private String name;
 
-    @Column(unique = true)
+    @Column(nullable = false, unique = true)
     private String email;
 
-    @Column(name = "password_hash")
+    @Column(name = "password_hash", nullable = false)
     private String passwordHash;
 
     private Double lat;

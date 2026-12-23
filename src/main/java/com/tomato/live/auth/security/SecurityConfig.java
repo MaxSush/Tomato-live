@@ -1,7 +1,6 @@
 package com.tomato.live.auth.security;
 
 import jakarta.servlet.DispatcherType;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -15,7 +14,6 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration
 @EnableMethodSecurity
-@EnableConfigurationProperties(JwtProperties.class)
 public class SecurityConfig {
 
     @Bean
@@ -23,7 +21,7 @@ public class SecurityConfig {
             HttpSecurity http,
             JwtAuthenticationFilter jwtAuthenticationFilter,
             JsonAuthenticationEntryPoint entryPoint,
-            JsonAccessDeniedHandler accessDeniedHandler) throws  Exception
+            JsonAccessDeniedHandler accessDeniedHandler)
     {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -42,7 +40,8 @@ public class SecurityConfig {
                                 "/v3/api-docs/**",
                                 "/actuator/health",
                                 "/api/auth/register",
-                                "/api/auth/token"
+                                "/api/auth/token",
+                                "/api/eval/actors"
                         ).permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)

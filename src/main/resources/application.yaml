@@ -1,8 +1,6 @@
 spring:
     application:
         name: tomato-live
-    config:
-        import: optional:file:.env[.properties]
     threads:
         virtual:
             enabled: true
@@ -41,3 +39,5 @@ app:
     jwt:
         secret: ${JWT_SECRET}
         expiration-seconds: ${JWT_EXPIRATION_SECONDS}
+    eval:
+        enabled: ${APP_EVAL_ENABLED:false}

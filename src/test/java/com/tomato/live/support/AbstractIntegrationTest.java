@@ -3,10 +3,15 @@ package com.tomato.live.support;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@TestPropertySource(properties = {
+        "app.jwt.secret=test-only-jwt-secret-must-be-at-least-32-bytes",
+        "app.jwt.expiration-seconds=86400",
+})
 public abstract class AbstractIntegrationTest {
 
     @ServiceConnection

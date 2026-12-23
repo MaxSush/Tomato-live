@@ -2,8 +2,8 @@ CREATE TABLE actors (
         id            UUID PRIMARY KEY,
         role          VARCHAR(20) NOT NULL CHECK (role IN ('CUSTOMER', 'RESTAURANT', 'RIDER', 'ADMIN')),
         name          VARCHAR(120) NOT NULL,
-        email         VARCHAR(255) UNIQUE,
-        password_hash VARCHAR(255),
+        email         VARCHAR(255) NOT NULL UNIQUE,
+        password_hash VARCHAR(255) NOT NULL,
         lat           DOUBLE PRECISION,
         lng           DOUBLE PRECISION,
         created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
