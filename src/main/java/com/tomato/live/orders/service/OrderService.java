@@ -35,13 +35,15 @@ public class OrderService {
     private final ActorRepository actorRepository;
     private final TransactionTemplate transactionTemplate;
     private final JsonMapper jsonMapper;
+    private final OrderMapper orderMapper;
 
-    public OrderService(OrderRepository orderRepository, IdempotencyKeyRepository idempotencyKeyRepository, ActorRepository actorRepository, TransactionTemplate transactionTemplate, JsonMapper jsonMapper) {
+    public OrderService(OrderRepository orderRepository, IdempotencyKeyRepository idempotencyKeyRepository, ActorRepository actorRepository, TransactionTemplate transactionTemplate, JsonMapper jsonMapper, OrderMapper orderMapper) {
         this.orderRepository = orderRepository;
         this.idempotencyKeyRepository = idempotencyKeyRepository;
         this.actorRepository = actorRepository;
         this.transactionTemplate = transactionTemplate;
         this.jsonMapper = jsonMapper;
+        this.orderMapper = orderMapper;
     }
 
     public OrderResponse createOrder(UUID customerId, String rawIdempotencyKey, CreateOrderRequest request)
@@ -81,7 +83,7 @@ public class OrderService {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "You do not have permission to view this order");
         }
 
-        return toResponse(order);
+        return orderMapper.toResponse(order);
     }
 
     private boolean canAccessOrder(Order order, ActorPrincipal principal) {
@@ -137,7 +139,7 @@ public class OrderService {
                 dropoffLng
         ));
 
-        OrderResponse response = toResponse(savedOrder, normalizedItems);
+        OrderResponse response = orderMapper.toResponse(savedOrder, normalizedItems);
         String responseJson = jsonMapper.writeValueAsString(response);
 
         idempotencyKeyRepository.saveAndFlush(new IdempotencyKey(
@@ -148,30 +150,6 @@ public class OrderService {
         ));
 
         return response;
-    }
-
-    private OrderResponse toResponse(Order order) {
-        List<OrderItemDto> items = List.of(jsonMapper.readValue(order.getItemsJson(), OrderItemDto[].class));
-        return toResponse(order, items);
-    }
-
-    private OrderResponse toResponse(Order order, List<OrderItemDto> items) {
-        return new OrderResponse(
-                order.getId(),
-                order.getCustomerId(),
-                order.getRestaurantId(),
-                order.getRiderId(),
-                order.getStatus(),
-                order.getPaymentStatus(),
-                order.getTotal().setScale(2, RoundingMode.HALF_UP),
-                items,
-                order.getPickupLat(),
-                order.getPickupLng(),
-                order.getDropoffLat(),
-                order.getDropoffLng(),
-                order.getCreatedAt(),
-                order.getUpdatedAt()
-        );
     }
 
     private OrderResponse resolveExisting(IdempotencyKey existing, String requestHash) {

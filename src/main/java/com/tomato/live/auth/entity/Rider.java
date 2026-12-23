@@ -26,6 +26,12 @@ public class Rider {
         this.activeOrders = 0;
     }
 
+    public void decrementActiveOrders() {
+        if (this.activeOrders > 0) {
+            this.activeOrders--;
+        }
+    }
+
     public UUID getActorId() {
         return actorId;
     }

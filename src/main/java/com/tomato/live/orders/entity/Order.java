@@ -108,6 +108,27 @@ public class Order {
         this.updatedAt = Instant.now();
     }
 
+    public void markPaymentSucceeded() {
+        this.paymentStatus = PaymentStatus.SUCCEEDED;
+    }
+
+    public void assignRider(UUID riderId) {
+        this.riderId = riderId;
+    }
+
+    public void transitionTo(OrderStatus nextStatus, Instant now) {
+        this.status = nextStatus;
+        switch (nextStatus) {
+            case ACCEPTED -> this.acceptedAt = now;
+            case READY -> this.readyAt = now;
+            case PICKED_UP -> this.pickedUpAt = now;
+            case DELIVERED -> this.deliveredAt = now;
+            case CANCELLED -> this.cancelledAt = now;
+            case PLACED -> throw new IllegalArgumentException("Cannot transition back to PLACED");
+        }
+        this.updatedAt = now;
+    }
+
     public UUID getId() {
         return id;
     }
