@@ -530,6 +530,39 @@ class OrdersIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    @Test
+    void failedRequestDoesNotConsumeIdempotencyKeyAndMalformedBodyReturns400() throws Exception {
+        mockMvc.perform(post("/api/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerToken)
+                        .header("Idempotency-Key", "malformed-body-key")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ bad json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error_code").value("MALFORMED_REQUEST_BODY"));
+
+        String key = "retry-after-failure-key";
+        mockMvc.perform(post("/api/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(orderPayload(UUID.randomUUID(), 1)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error_code").value("RESTAURANT_NOT_FOUND"));
+
+        assertThat(idempotencyKeyRepository.count()).isZero();
+
+        mockMvc.perform(post("/api/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(orderPayload(restaurant.getId(), 1)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PLACED"));
+
+        assertThat(orderRepository.count()).isEqualTo(1);
+        assertThat(idempotencyKeyRepository.count()).isEqualTo(1);
+    }
+
     private String orderPayload(UUID restaurantId, int qty) {
         return """
                 {

@@ -50,3 +50,8 @@ app:
         webhook-tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}
     locations:
         offline-ttl-seconds: ${RIDER_OFFLINE_TTL_SECONDS:60}
+
+    dispatch:
+        offer-ttl-seconds: ${DISPATCH_OFFER_TTL_SECONDS:30}
+        poll-interval-ms: ${DISPATCH_POLL_INTERVAL_MS:100}
+        search-radii-km: [ 3.0, 6.0, 12.0 ]

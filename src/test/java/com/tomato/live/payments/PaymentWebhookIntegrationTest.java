@@ -436,6 +436,39 @@ class PaymentWebhookIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    @Test
+    void reorderedSignatureHeaderWithTrailingZeroAmountSucceedsAndZeroAmountFails() throws Exception {
+        Order order = createPlacedOrder("250.00");
+        String body = paymentSucceededBody("evt_reordered_sig_001", order.getId(), "250.000");
+
+        String ts = String.valueOf(Instant.now().getEpochSecond());
+        String v1 = signatureVerifier.computeHmacHex(ts, body.getBytes(StandardCharsets.UTF_8));
+        String reorderedHeader = "v1=" + v1 + ", t=" + ts;
+
+        mockMvc.perform(post("/api/payments/webhook")
+                        .header("X-Signature", reorderedHeader)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.received").value(true))
+                .andExpect(jsonPath("$.duplicate").value(false));
+
+        assertThat(orderRepository.findById(order.getId()).orElseThrow().getPaymentStatus())
+                .isEqualTo(PaymentStatus.SUCCEEDED);
+
+        Order secondOrder = createPlacedOrder("250.00");
+        String zeroBody = paymentSucceededBody("evt_zero_amt_001", secondOrder.getId(), "0");
+        mockMvc.perform(post("/api/payments/webhook")
+                        .header("X-Signature", signNow(zeroBody))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(zeroBody))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error_code").value("PAYMENT_AMOUNT_MISMATCH"));
+
+        assertThat(orderRepository.findById(secondOrder.getId()).orElseThrow().getPaymentStatus())
+                .isEqualTo(PaymentStatus.PENDING);
+    }
+
     private Order createPlacedOrder(String total) {
         return orderRepository.save(new Order(
                 customer.getId(),

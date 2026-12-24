@@ -17,8 +17,13 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -248,6 +253,85 @@ class LocationsIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error_code").value("VALIDATION_ERROR"))
                 .andExpect(jsonPath("$.details[*].field", containsInAnyOrder("lat", "lng")));
+    }
+
+    @Test
+    void rePingRevivesPrunedRiderAndInvalidLimitOrRadiusReturnsEmpty() throws Exception {
+        // Empty GEO set and non-positive limit/radius return empty cleanly
+        assertThat(locationService.findNearestOnlineRiders(12.9716, 77.5946, 3.0, 10)).isEmpty();
+        assertThat(locationService.findNearestOnlineRiders(12.9716, 77.5946, 0.0, 10)).isEmpty();
+        assertThat(locationService.findNearestOnlineRiders(12.9716, 77.5946, 3.0, 0)).isEmpty();
+
+        UUID rider = UUID.randomUUID();
+        ping(rider, 12.9718, 77.5946);
+        redisTemplate.expire(locationService.onlineKey(rider.toString()), Duration.ofMillis(100));
+        Thread.sleep(200);
+
+        // Triggers lazy Lua prune
+        assertThat(locationService.findNearestOnlineRiders(12.9716, 77.5946, 3.0, 10)).isEmpty();
+        assertThat(redisTemplate.opsForZSet().score(LocationService.RIDERS_GEO_KEY, rider.toString())).isNull();
+
+        // Rider reconnects with fresh ping
+        ping(rider, 12.9720, 77.5946);
+        List<NearbyRider> revived = locationService.findNearestOnlineRiders(12.9716, 77.5946, 3.0, 10);
+        assertThat(revived).extracting(NearbyRider::riderId).containsExactly(rider);
+    }
+
+    @Test
+    void concurrentLocationPingsAndNearestQueriesNeverDropActiveRider() throws Exception {
+        UUID activeRider = UUID.randomUUID();
+        UUID expiredRider = UUID.randomUUID();
+
+        ping(activeRider, 12.9718, 77.5946);
+        ping(expiredRider, 12.9717, 77.5946);
+        redisTemplate.expire(locationService.onlineKey(expiredRider.toString()), Duration.ofMillis(100));
+        Thread.sleep(200);
+
+        int writers = 4;
+        int readers = 4;
+        CountDownLatch ready = new CountDownLatch(writers + readers);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(writers + readers);
+
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int w = 0; w < writers; w++) {
+                final int worker = w;
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    for (int i = 0; i < 15; i++) {
+                        locationService.updateLocation(activeRider, 12.9718 + worker * 0.0001, 77.5946 + i * 0.00001);
+                    }
+                    return null;
+                }));
+            }
+            for (int r = 0; r < readers; r++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    for (int i = 0; i < 15; i++) {
+                        locationService.findNearestOnlineRiders(12.9716, 77.5946, 3.0, 10);
+                    }
+                    return null;
+                }));
+            }
+
+            ready.await();
+            start.countDown();
+
+            for (Future<?> future : futures) {
+                future.get();
+            }
+
+            assertThat(locationService.findNearestOnlineRiders(12.9716, 77.5946, 3.0, 10))
+                    .extracting(NearbyRider::riderId)
+                    .containsExactly(activeRider);
+            assertThat(redisTemplate.opsForZSet().score(LocationService.RIDERS_GEO_KEY, expiredRider.toString()))
+                    .isNull();
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private void ping(UUID riderId, double lat, double lng) throws Exception {

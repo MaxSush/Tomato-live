@@ -1,5 +1,6 @@
 package com.tomato.live.orders.service;
 
+import com.tomato.live.dispatch.service.DispatchQueuePublisher;
 import com.tomato.live.orders.entity.OrderStateMachine;
 import com.tomato.live.auth.entity.Rider;
 import com.tomato.live.auth.entity.Role;
@@ -14,6 +15,8 @@ import com.tomato.live.orders.repository.OrderRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -24,11 +27,13 @@ public class OrderStatusService {
     private final OrderRepository orderRepository;
     private final RiderRepository riderRepository;
     private final OrderMapper orderMapper;
+    private final DispatchQueuePublisher dispatchQueuePublisher;
 
-    public OrderStatusService(OrderRepository orderRepository, RiderRepository riderRepository, OrderMapper orderMapper) {
+    public OrderStatusService(OrderRepository orderRepository, RiderRepository riderRepository, OrderMapper orderMapper, DispatchQueuePublisher dispatchQueuePublisher) {
         this.orderRepository = orderRepository;
         this.riderRepository = riderRepository;
         this.orderMapper = orderMapper;
+        this.dispatchQueuePublisher = dispatchQueuePublisher;
     }
 
     @Transactional
@@ -84,6 +89,22 @@ public class OrderStatusService {
         }
 
         Order saved = orderRepository.save(order);
+
+        if (targetStatus == OrderStatus.READY) {
+            UUID readyOrderId = saved.getId();
+            Runnable publishToDispatch = () -> dispatchQueuePublisher.enqueueOrder(readyOrderId);
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        publishToDispatch.run();
+                    }
+                });
+            } else {
+                publishToDispatch.run();
+            }
+        }
+
         return orderMapper.toResponse(saved);
     }
 
