@@ -10,9 +10,12 @@ import com.tomato.live.eval.dto.EvalActorDto;
 import com.tomato.live.eval.dto.EvalActorsRequest;
 import com.tomato.live.eval.dto.EvalActorsResponse;
 import com.tomato.live.eval.dto.EvalRiderDto;
+import com.tomato.live.locations.service.LocationService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,17 +32,19 @@ public class EvalService {
     private final RiderRepository riderRepository;
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
+    private final LocationService locationService;
 
     public EvalService(
-        ActorRepository actorRepository,
-        RiderRepository riderRepository,
-        JwtService jwtService,
-        PasswordEncoder passwordEncoder)
+            ActorRepository actorRepository,
+            RiderRepository riderRepository,
+            JwtService jwtService,
+            PasswordEncoder passwordEncoder, LocationService locationService)
     {
         this.actorRepository = actorRepository;
         this.riderRepository = riderRepository;
         this.jwtService = jwtService;
         this.passwordEncoder = passwordEncoder;
+        this.locationService = locationService;
     }
 
     @Transactional
@@ -100,6 +105,24 @@ public class EvalService {
                 .map(actor -> new EvalActorDto(actor.getId(), jwtService.issueToken(actor.getId(), Role.CUSTOMER)))
                 .toList();
 
+        List<Actor> ridersForRedis = List.copyOf(savedRiderActors);
+        Runnable seedRedis = () -> {
+            for (Actor riderActor : ridersForRedis) {
+                locationService.updateLocation(riderActor.getId(), riderActor.getLat(), riderActor.getLng());
+            }
+        };
+
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    seedRedis.run();
+                }
+            });
+        } else {
+            seedRedis.run();
+        }
+
         return new EvalActorsResponse(seededRiders, seededRestaurants, seededCustomers);
     }
 
@@ -107,7 +130,7 @@ public class EvalService {
     {
         double radiusDeg = stepDeg * ((index % 30) + 1);
         double angle = index * GOLDEN_ANGLE_RAD;
-        double lat = clamp(baseLat + radiusDeg * Math.cos(angle), -90.0, 90.0);
+        double lat = clamp(baseLat + radiusDeg * Math.cos(angle), -85.0, 85.0);
         double lngScale = Math.max(0.1, Math.cos(Math.toRadians(baseLat)));
         double lng = clamp(baseLng + (radiusDeg * Math.sin(angle)) / lngScale, -180.0, 180.0);
         return new double[]{lat, lng};

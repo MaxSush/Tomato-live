@@ -6,10 +6,14 @@ import com.tomato.live.auth.entity.Role;
 import com.tomato.live.auth.repository.ActorRepository;
 import com.tomato.live.auth.repository.RiderRepository;
 import com.tomato.live.eval.dto.EvalActorsResponse;
+import com.tomato.live.locations.service.LocationService;
 import com.tomato.live.support.AbstractIntegrationTest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
@@ -42,10 +46,25 @@ class EvalActorsIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private JsonMapper jsonMapper;
 
+    @Autowired
+    private LocationService locationService;
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
     @BeforeEach
-    void cleanDb() {
+    void cleanDbAndRedis() {
         riderRepository.deleteAll();
         actorRepository.deleteAll();
+        flushRedis();
+    }
+
+    @AfterEach
+    void flushRedis() {
+        redisTemplate.execute((RedisCallback<Void>) connection -> {
+            connection.serverCommands().flushDb();
+            return null;
+        });
     }
 
     @Test
@@ -77,6 +96,11 @@ class EvalActorsIntegrationTest extends AbstractIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
 
         EvalActorsResponse response = jsonMapper.readValue(responseJson, EvalActorsResponse.class);
+        var firstRider = response.riders().getFirst();
+
+        var nearbyRiders = locationService.findNearestOnlineRiders(12.9716, 77.5946, 3.0, 10);
+        assertThat(nearbyRiders).hasSize(3);
+        assertThat(nearbyRiders.getFirst().riderId()).isEqualTo(firstRider.id());
 
         // Verify all riders persisted with requested capacity and active_orders = 0
         for (var riderDto : response.riders()) {
