@@ -54,4 +54,6 @@ app:
     dispatch:
         offer-ttl-seconds: ${DISPATCH_OFFER_TTL_SECONDS:30}
         poll-interval-ms: ${DISPATCH_POLL_INTERVAL_MS:100}
-        search-radii-km: [ 3.0, 6.0, 12.0 ]
+        timeout-scan-interval-ms: ${DISPATCH_TIMEOUT_SCAN_INTERVAL_MS:500}
+        sweeper-interval-ms: ${DISPATCH_SWEEPER_INTERVAL_MS:10000}
+        search-radii-km: [3.0, 6.0, 12.0]

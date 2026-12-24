@@ -204,4 +204,8 @@ public class Order {
     public Instant getUpdatedAt() {
         return updatedAt;
     }
+
+    public void setRiderId(UUID riderId) {
+        this.riderId = riderId;
+    }
 }

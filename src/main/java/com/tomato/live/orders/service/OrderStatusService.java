@@ -1,5 +1,7 @@
 package com.tomato.live.orders.service;
 
+import com.tomato.live.dispatch.service.ActiveOrderCache;
+import com.tomato.live.dispatch.service.DispatchOfferService;
 import com.tomato.live.dispatch.service.DispatchQueuePublisher;
 import com.tomato.live.orders.entity.OrderStateMachine;
 import com.tomato.live.auth.entity.Rider;
@@ -28,12 +30,21 @@ public class OrderStatusService {
     private final RiderRepository riderRepository;
     private final OrderMapper orderMapper;
     private final DispatchQueuePublisher dispatchQueuePublisher;
+    private final DispatchOfferService dispatchOfferService;
+    private final ActiveOrderCache activeOrderCache;
 
-    public OrderStatusService(OrderRepository orderRepository, RiderRepository riderRepository, OrderMapper orderMapper, DispatchQueuePublisher dispatchQueuePublisher) {
+    public OrderStatusService(OrderRepository orderRepository,
+                              RiderRepository riderRepository,
+                              OrderMapper orderMapper,
+                              DispatchQueuePublisher dispatchQueuePublisher,
+                              DispatchOfferService dispatchOfferService,
+                              ActiveOrderCache activeOrderCache) {
         this.orderRepository = orderRepository;
         this.riderRepository = riderRepository;
         this.orderMapper = orderMapper;
         this.dispatchQueuePublisher = dispatchQueuePublisher;
+        this.dispatchOfferService = dispatchOfferService;
+        this.activeOrderCache = activeOrderCache;
     }
 
     @Transactional
@@ -88,24 +99,38 @@ public class OrderStatusService {
             riderRepository.save(rider);
         }
 
+        if (targetStatus == OrderStatus.CANCELLED) {
+            // Lock orders -> riders -> dispatch_offers and cancel open offers atomically
+            dispatchOfferService.cancelPendingOffersForLockedOrder(order.getId());
+        }
+
         Order saved = orderRepository.save(order);
 
+        UUID finalOrderId = saved.getId();
+        UUID assignedRiderId = saved.getRiderId();
+
         if (targetStatus == OrderStatus.READY) {
-            UUID readyOrderId = saved.getId();
-            Runnable publishToDispatch = () -> dispatchQueuePublisher.enqueueOrder(readyOrderId);
-            if (TransactionSynchronizationManager.isActualTransactionActive()) {
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        publishToDispatch.run();
-                    }
-                });
-            } else {
-                publishToDispatch.run();
-            }
+            runAfterCommit(() -> dispatchQueuePublisher.enqueueOrder(finalOrderId));
+        } else if (targetStatus == OrderStatus.PICKED_UP) {
+            runAfterCommit(() -> activeOrderCache.upsertActiveOrder(assignedRiderId, saved));
+        } else if (targetStatus == OrderStatus.DELIVERED || targetStatus == OrderStatus.CANCELLED) {
+            runAfterCommit(() -> activeOrderCache.removeActiveOrder(assignedRiderId, finalOrderId));
         }
 
         return orderMapper.toResponse(saved);
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     private void authorizeActorForTarget(Order order, OrderStatus targetStatus, ActorPrincipal principal)

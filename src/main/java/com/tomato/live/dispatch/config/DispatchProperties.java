@@ -8,6 +8,8 @@ import java.util.List;
 public record DispatchProperties(
         long offerTtlSeconds,
         long pollIntervalMs,
+        long timeoutScanIntervalMs,
+        long sweeperIntervalMs,
         List<Double> searchRadiiKm
 )
 {
