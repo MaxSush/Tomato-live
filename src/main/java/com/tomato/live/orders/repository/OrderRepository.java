@@ -38,4 +38,10 @@ public interface OrderRepository extends JpaRepository<Order, UUID>
     @Query("SELECT o FROM Order o WHERE o.riderId IS NOT NULL AND o.status IN :statuses")
     List<Order> findActiveAssignedOrders(@Param("statuses") Collection<OrderStatus> statuses);
 
+    @Query("SELECT o FROM Order o WHERE o.riderId IN :riderIds AND o.status IN :statuses")
+    List<Order> findActiveAssignedOrdersByRiderIds(
+            @Param("riderIds") Collection<UUID> riderIds,
+            @Param("statuses") Collection<OrderStatus> statuses
+    );
+
 }

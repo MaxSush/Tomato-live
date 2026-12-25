@@ -13,7 +13,10 @@ public class EtaService {
     private static final long PLACED_PREP_BUFFER_SECONDS = 900L;
     private static final long ACCEPTED_PREP_BUFFER_SECONDS = 600L;
     private static final long READY_UNASSIGNED_BUFFER_SECONDS = 300L;
-    private static final long READY_PICKUP_HANDOVER_SECONDS = 120L;
+
+    public static final long READY_PICKUP_HANDOVER_SECONDS = 120L;
+    public static final long DROPOFF_HANDOVER_SECONDS = 60L;
+    public static final double SAME_LOCATION_KM = 0.005;
 
     public Long computeEtaSeconds(OrderStatus status, double pickupLat, double pickupLng, double dropoffLat, double dropoffLng, Double riderLat, Double riderLng)
     {

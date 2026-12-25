@@ -10,7 +10,11 @@ public record DispatchProperties(
         long pollIntervalMs,
         long timeoutScanIntervalMs,
         long sweeperIntervalMs,
-        List<Double> searchRadiiKm
+        List<Double> searchRadiiKm,
+        Boolean batchingEnabled,
+        Double batchMaxPickupProximityKm,
+        Double batchMaxDetourKm,
+        Double batchPreferenceBiasKm
 )
 {
     public long effectiveOfferTtlSeconds() {
@@ -21,5 +25,27 @@ public record DispatchProperties(
         return (searchRadiiKm != null && !searchRadiiKm.isEmpty())
                 ? searchRadiiKm
                 : List.of(3.0, 6.0, 12.0);
+    }
+
+    public boolean isBatchingEnabled() {
+        return Boolean.TRUE.equals(batchingEnabled);
+    }
+
+    public double effectiveBatchMaxPickupProximityKm() {
+        return (batchMaxPickupProximityKm != null && batchMaxPickupProximityKm > 0)
+                ? batchMaxPickupProximityKm
+                : 0.8;
+    }
+
+    public double effectiveBatchMaxDetourKm() {
+        return (batchMaxDetourKm != null && batchMaxDetourKm > 0)
+                ? batchMaxDetourKm
+                : 1.5;
+    }
+
+    public double effectiveBatchPreferenceBiasKm() {
+        return (batchPreferenceBiasKm != null && batchPreferenceBiasKm >= 0)
+                ? batchPreferenceBiasKm
+                : 0.3;
     }
 }

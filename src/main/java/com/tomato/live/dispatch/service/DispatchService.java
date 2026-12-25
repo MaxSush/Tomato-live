@@ -13,6 +13,7 @@ import com.tomato.live.locations.service.LocationService;
 import com.tomato.live.orders.entity.Order;
 import com.tomato.live.orders.entity.OrderStatus;
 import com.tomato.live.orders.repository.OrderRepository;
+import com.tomato.live.tracking.service.BatchRoutePlanner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -38,14 +39,16 @@ public class DispatchService {
     private final LocationService locationService;
     private final DispatchQueuePublisher dispatchQueuePublisher;
     private final DispatchProperties dispatchProperties;
+    private final BatchRoutePlanner batchRoutePlanner;
 
-    public DispatchService(OrderRepository orderRepository, RiderRepository riderRepository, DispatchOfferRepository dispatchOfferRepository, LocationService locationService, DispatchQueuePublisher dispatchQueuePublisher, DispatchProperties dispatchProperties) {
+    public DispatchService(OrderRepository orderRepository, RiderRepository riderRepository, DispatchOfferRepository dispatchOfferRepository, LocationService locationService, DispatchQueuePublisher dispatchQueuePublisher, DispatchProperties dispatchProperties, BatchRoutePlanner batchRoutePlanner) {
         this.orderRepository = orderRepository;
         this.riderRepository = riderRepository;
         this.dispatchOfferRepository = dispatchOfferRepository;
         this.locationService = locationService;
         this.dispatchQueuePublisher = dispatchQueuePublisher;
         this.dispatchProperties = dispatchProperties;
+        this.batchRoutePlanner = batchRoutePlanner;
     }
 
     @Transactional
@@ -105,7 +108,119 @@ public class DispatchService {
         return new RiderOffersResponse(offers);
     }
 
-    private Optional<UUID> selectBestRider(Order order, Set<UUID> excludedRiders) {
+    private Optional<UUID> selectBestRider(Order order, Set<UUID> excludedRiders)
+    {
+        if (!dispatchProperties.isBatchingEnabled()) {
+            return selectBestRiderIdleFirst(order, excludedRiders);
+        }
+        return selectBestRiderWithBatching(order, excludedRiders);
+    }
+
+    private Optional<UUID> selectBestRiderWithBatching(Order order, Set<UUID> excludedRiders) {
+        BatchRoutePlanner.RouteOrder candidateRoute = BatchRoutePlanner.RouteOrder.from(order);
+        double maxPickupProximityKm = dispatchProperties.effectiveBatchMaxPickupProximityKm();
+        double maxDetourKm = dispatchProperties.effectiveBatchMaxDetourKm();
+        double preferenceBiasKm = dispatchProperties.effectiveBatchPreferenceBiasKm();
+
+        UUID bestQualifiedRiderId = null;
+        double bestQualifiedScoreKm = Double.POSITIVE_INFINITY;
+
+        UUID bestFallbackRiderId = null;
+        double bestFallbackScoreKm = Double.POSITIVE_INFINITY;
+
+        for (double radiusKm : dispatchProperties.effectiveSearchRadiiKm()) {
+            List<NearbyRider> nearby = locationService.findNearestOnlineRiders(
+                    order.getPickupLat(),
+                    order.getPickupLng(),
+                    radiusKm,
+                    GEO_CANDIDATE_LIMIT
+            );
+
+            List<NearbyRider> eligibleNearby = nearby.stream()
+                    .filter(r -> !excludedRiders.contains(r.riderId()))
+                    .toList();
+
+            if (eligibleNearby.isEmpty()) {
+                continue;
+            }
+
+            List<UUID> eligibleIds = eligibleNearby.stream().map(NearbyRider::riderId).toList();
+            Map<UUID, Rider> ridersById = riderRepository.findAllById(eligibleIds).stream()
+                    .collect(Collectors.toMap(Rider::getActorId, Function.identity()));
+
+            // Collect busy riders with active_orders == 1 and capacity >= 2 (strictly max 2 active orders)
+            List<UUID> batchCandidateRiderIds = eligibleNearby.stream()
+                    .map(NearbyRider::riderId)
+                    .filter(id -> {
+                        Rider r = ridersById.get(id);
+                        return r != null && r.getActiveOrders() == 1 && r.getCapacity() >= 2;
+                    })
+                    .toList();
+
+            Map<UUID, List<Order>> activeOrdersByRider = batchCandidateRiderIds.isEmpty()
+                    ? Map.of()
+                    : orderRepository.findActiveAssignedOrdersByRiderIds(
+                    batchCandidateRiderIds,
+                    EnumSet.of(OrderStatus.READY, OrderStatus.PICKED_UP)
+            ).stream().collect(Collectors.groupingBy(Order::getRiderId));
+
+            for (NearbyRider geoRider : eligibleNearby) {
+                Rider rider = ridersById.get(geoRider.riderId());
+                if (rider == null || rider.getActiveOrders() >= rider.getCapacity()) {
+                    continue;
+                }
+
+                if (rider.getActiveOrders() == 0) {
+                    double idleScoreKm = geoRider.distanceKm();
+                    if (idleScoreKm < bestQualifiedScoreKm) {
+                        bestQualifiedScoreKm = idleScoreKm;
+                        bestQualifiedRiderId = rider.getActorId();
+                    }
+                    continue;
+                }
+
+                // Max 2 active orders: only batch riders with exactly 1 active order
+                if (rider.getActiveOrders() != 1) {
+                    continue;
+                }
+
+                List<Order> loadedActive = activeOrdersByRider.getOrDefault(rider.getActorId(), List.of());
+                if (loadedActive.size() != 1) {
+                    continue;
+                }
+
+                BatchRoutePlanner.RouteOrder existingRoute = BatchRoutePlanner.RouteOrder.from(loadedActive.getFirst());
+                BatchRoutePlanner.BatchEvaluation eval = batchRoutePlanner.evaluateCandidate(
+                        geoRider.lat(),
+                        geoRider.lng(),
+                        existingRoute,
+                        candidateRoute,
+                        maxPickupProximityKm,
+                        maxDetourKm,
+                        preferenceBiasKm
+                );
+
+                if (eval.qualifies() && eval.scoreKm() < bestQualifiedScoreKm) {
+                    bestQualifiedScoreKm = eval.scoreKm();
+                    bestQualifiedRiderId = rider.getActorId();
+                } else if (!eval.qualifies() && eval.fallbackScoreKm() < bestFallbackScoreKm) {
+                    bestFallbackScoreKm = eval.fallbackScoreKm();
+                    bestFallbackRiderId = rider.getActorId();
+                }
+            }
+
+            // Triangle-inequality early stop: no rider outside radiusKm can mathematically beat bestQualifiedScoreKm
+            if (bestQualifiedRiderId != null && bestQualifiedScoreKm <= radiusKm) {
+                return Optional.of(bestQualifiedRiderId);
+            }
+        }
+        if (bestQualifiedRiderId != null) {
+            return Optional.of(bestQualifiedRiderId);
+        }
+        return Optional.ofNullable(bestFallbackRiderId);
+    }
+
+    private Optional<UUID> selectBestRiderIdleFirst(Order order, Set<UUID> excludedRiders) {
         UUID bestBusyFallback = null;
 
         for (double radiusKm : dispatchProperties.effectiveSearchRadiiKm()) {
