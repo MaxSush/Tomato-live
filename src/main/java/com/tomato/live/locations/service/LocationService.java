@@ -4,6 +4,7 @@ import com.tomato.live.locations.config.LocationProperties;
 import com.tomato.live.locations.dto.NearbyRider;
 import com.tomato.live.locations.dto.RiderLocationResponse;
 import com.tomato.live.locations.dto.RiderLocationSnapshot;
+import com.tomato.live.tracking.service.TrackingPublisher;
 import org.springframework.data.geo.*;
 import org.springframework.data.redis.connection.RedisGeoCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -35,10 +36,12 @@ public class LocationService {
     );
 
     private final StringRedisTemplate redisTemplate;
+    private final TrackingPublisher trackingPublisher;
     private final Duration offlineTtl;
     private final Duration metaTtl;
 
-    public LocationService(StringRedisTemplate redisTemplate, LocationProperties properties) {
+    public LocationService(StringRedisTemplate redisTemplate, LocationProperties properties, TrackingPublisher trackingPublisher) {
+        this.trackingPublisher = trackingPublisher;
         long ttlSeconds = (properties.offlineTtlSeconds() > 0) ? properties.offlineTtlSeconds() : 60L;
         this.redisTemplate = redisTemplate;
         this.offlineTtl = Duration.ofSeconds(ttlSeconds);
@@ -62,6 +65,8 @@ public class LocationService {
                 "updated_at", now.toString()
         ));
         redisTemplate.expire(metaKey, metaTtl);
+
+        trackingPublisher.publishRiderLocationUpdate(riderId, lat, lng, now);
 
         return new RiderLocationResponse(riderId, lat, lng, true, now);
     }

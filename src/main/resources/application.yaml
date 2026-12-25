@@ -22,6 +22,9 @@ spring:
         redis:
             host: ${REDIS_HOST:localhost}
             port: ${REDIS_PORT:6379}
+    mvc:
+        async:
+            request-timeout: -1
 
 server:
     port: ${SERVER_PORT:8080}
@@ -50,10 +53,12 @@ app:
         webhook-tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}
     locations:
         offline-ttl-seconds: ${RIDER_OFFLINE_TTL_SECONDS:60}
-
     dispatch:
         offer-ttl-seconds: ${DISPATCH_OFFER_TTL_SECONDS:30}
         poll-interval-ms: ${DISPATCH_POLL_INTERVAL_MS:100}
         timeout-scan-interval-ms: ${DISPATCH_TIMEOUT_SCAN_INTERVAL_MS:500}
         sweeper-interval-ms: ${DISPATCH_SWEEPER_INTERVAL_MS:10000}
         search-radii-km: [3.0, 6.0, 12.0]
+    tracking:
+        keepalive-interval-seconds: ${TRACKING_KEEPALIVE_SECONDS:20}
+        snapshot-ttl-seconds: ${TRACKING_SNAPSHOT_TTL_SECONDS:86400}

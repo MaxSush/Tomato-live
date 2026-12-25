@@ -3,6 +3,8 @@ package com.tomato.live.orders.service;
 import com.tomato.live.dispatch.service.ActiveOrderCache;
 import com.tomato.live.dispatch.service.DispatchOfferService;
 import com.tomato.live.dispatch.service.DispatchQueuePublisher;
+import com.tomato.live.locations.dto.RiderLocationSnapshot;
+import com.tomato.live.locations.service.LocationService;
 import com.tomato.live.orders.entity.OrderStateMachine;
 import com.tomato.live.auth.entity.Rider;
 import com.tomato.live.auth.entity.Role;
@@ -14,6 +16,7 @@ import com.tomato.live.orders.entity.Order;
 import com.tomato.live.orders.entity.OrderStatus;
 import com.tomato.live.orders.entity.PaymentStatus;
 import com.tomato.live.orders.repository.OrderRepository;
+import com.tomato.live.tracking.service.TrackingPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +24,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -32,19 +36,23 @@ public class OrderStatusService {
     private final DispatchQueuePublisher dispatchQueuePublisher;
     private final DispatchOfferService dispatchOfferService;
     private final ActiveOrderCache activeOrderCache;
+    private final LocationService locationService;
+    private final TrackingPublisher trackingPublisher;
 
     public OrderStatusService(OrderRepository orderRepository,
                               RiderRepository riderRepository,
                               OrderMapper orderMapper,
                               DispatchQueuePublisher dispatchQueuePublisher,
                               DispatchOfferService dispatchOfferService,
-                              ActiveOrderCache activeOrderCache) {
+                              ActiveOrderCache activeOrderCache, LocationService locationService, TrackingPublisher trackingPublisher) {
         this.orderRepository = orderRepository;
         this.riderRepository = riderRepository;
         this.orderMapper = orderMapper;
         this.dispatchQueuePublisher = dispatchQueuePublisher;
         this.dispatchOfferService = dispatchOfferService;
         this.activeOrderCache = activeOrderCache;
+        this.locationService = locationService;
+        this.trackingPublisher = trackingPublisher;
     }
 
     @Transactional
@@ -109,13 +117,23 @@ public class OrderStatusService {
         UUID finalOrderId = saved.getId();
         UUID assignedRiderId = saved.getRiderId();
 
-        if (targetStatus == OrderStatus.READY) {
-            runAfterCommit(() -> dispatchQueuePublisher.enqueueOrder(finalOrderId));
-        } else if (targetStatus == OrderStatus.PICKED_UP) {
-            runAfterCommit(() -> activeOrderCache.upsertActiveOrder(assignedRiderId, saved));
-        } else if (targetStatus == OrderStatus.DELIVERED || targetStatus == OrderStatus.CANCELLED) {
-            runAfterCommit(() -> activeOrderCache.removeActiveOrder(assignedRiderId, finalOrderId));
-        }
+        runAfterCommit(() -> {
+            if (targetStatus == OrderStatus.PICKED_UP) {
+                activeOrderCache.upsertActiveOrder(assignedRiderId, saved);
+            } else if (targetStatus == OrderStatus.DELIVERED || targetStatus == OrderStatus.CANCELLED) {
+                activeOrderCache.removeActiveOrder(assignedRiderId, finalOrderId);
+            }
+
+            Optional<RiderLocationSnapshot> riderLoc = assignedRiderId != null
+                    ? locationService.getRiderLocation(assignedRiderId)
+                    : Optional.empty();
+            trackingPublisher.publishStatusUpdate(saved, riderLoc);
+
+            // Enqueue dispatch AFTER publishing READY status so rider_assigned never precedes READY
+            if (targetStatus == OrderStatus.READY) {
+                dispatchQueuePublisher.enqueueOrder(finalOrderId);
+            }
+        });
 
         return orderMapper.toResponse(saved);
     }

@@ -7,9 +7,11 @@ import com.tomato.live.dispatch.dto.AcceptOfferResponse;
 import com.tomato.live.dispatch.entity.DispatchOffer;
 import com.tomato.live.dispatch.entity.OfferStatus;
 import com.tomato.live.dispatch.repository.DispatchOfferRepository;
+import com.tomato.live.locations.service.LocationService;
 import com.tomato.live.orders.entity.Order;
 import com.tomato.live.orders.entity.OrderStatus;
 import com.tomato.live.orders.repository.OrderRepository;
+import com.tomato.live.tracking.service.TrackingPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -29,14 +31,18 @@ public class DispatchOfferService {
     private final DispatchQueuePublisher dispatchQueuePublisher;
     private final ActiveOrderCache activeOrderCache;
     private final TransactionTemplate transactionTemplate;
+    private final LocationService locationService;
+    private final TrackingPublisher trackingPublisher;
 
-    public DispatchOfferService(OrderRepository orderRepository, RiderRepository riderRepository, DispatchOfferRepository dispatchOfferRepository, DispatchQueuePublisher dispatchQueuePublisher, ActiveOrderCache activeOrderCache, TransactionTemplate transactionTemplate) {
+    public DispatchOfferService(OrderRepository orderRepository, RiderRepository riderRepository, DispatchOfferRepository dispatchOfferRepository, DispatchQueuePublisher dispatchQueuePublisher, ActiveOrderCache activeOrderCache, TransactionTemplate transactionTemplate, LocationService locationService, TrackingPublisher trackingPublisher) {
         this.orderRepository = orderRepository;
         this.riderRepository = riderRepository;
         this.dispatchOfferRepository = dispatchOfferRepository;
         this.dispatchQueuePublisher = dispatchQueuePublisher;
         this.activeOrderCache = activeOrderCache;
         this.transactionTemplate = transactionTemplate;
+        this.locationService = locationService;
+        this.trackingPublisher = trackingPublisher;
     }
 
     public AcceptOfferResponse acceptOffer(UUID riderId, UUID offerId)
@@ -143,6 +149,11 @@ public class DispatchOfferService {
         }
 
         activeOrderCache.addActiveOrder(riderId, outcome.acceptedOrder());
+        trackingPublisher.publishRiderAssigned(
+                outcome.acceptedOrder(),
+                locationService.getRiderLocation(riderId)
+        );
+
         return outcome.response();
     }
 
