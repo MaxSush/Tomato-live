@@ -10,6 +10,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 @AutoConfigureMockMvc
 @TestPropertySource(properties = {
+        "spring.datasource.hikari.maximum-pool-size=10",
+        "spring.datasource.hikari.minimum-idle=1",
         "app.jwt.secret=test-only-jwt-secret-must-be-at-least-32-bytes",
         "app.jwt.expiration-seconds=86400",
         "app.payments.webhook-secret=whsec_aiopen_r2_test",

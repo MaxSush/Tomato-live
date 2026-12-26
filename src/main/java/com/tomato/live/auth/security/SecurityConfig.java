@@ -1,5 +1,8 @@
 package com.tomato.live.auth.security;
 
+import com.tomato.live.ratelimit.config.RateLimitProperties;
+import com.tomato.live.ratelimit.filter.RateLimitFilter;
+import com.tomato.live.ratelimit.service.RateLimitService;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,6 +14,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import tools.jackson.databind.json.JsonMapper;
 
 @Configuration
 @EnableMethodSecurity
@@ -20,6 +24,9 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtAuthenticationFilter jwtAuthenticationFilter,
+            RateLimitService rateLimitService,
+            RateLimitProperties rateLimitProperties,
+            JsonMapper jsonMapper,
             JsonAuthenticationEntryPoint entryPoint,
             JsonAccessDeniedHandler accessDeniedHandler)
     {
@@ -46,6 +53,9 @@ public class SecurityConfig {
                         ).permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(
+                        new RateLimitFilter(rateLimitService, rateLimitProperties, jsonMapper),
+                        JwtAuthenticationFilter.class)
                 .build();
     }
 

@@ -28,6 +28,10 @@ spring:
 
 server:
     port: ${SERVER_PORT:8080}
+    request:
+        header:
+            forwarded:
+                strategy: web-server
 
 management:
     endpoints:
@@ -66,3 +70,20 @@ app:
     tracking:
         keepalive-interval-seconds: ${TRACKING_KEEPALIVE_SECONDS:20}
         snapshot-ttl-seconds: ${TRACKING_SNAPSHOT_TTL_SECONDS:86400}
+    ratelimit:
+        enabled: ${APP_RATELIMIT_ENABLED:false}
+        location:
+            capacity: 60
+            refill-per-second: 10.0
+        orders:
+            capacity: 120
+            refill-per-second: 20.0
+        support:
+            capacity: 10
+            refill-per-second: 0.5
+        auth:
+            capacity: 30
+            refill-per-second: 2.0
+        default-bucket:
+            capacity: 100
+            refill-per-second: 15.0
